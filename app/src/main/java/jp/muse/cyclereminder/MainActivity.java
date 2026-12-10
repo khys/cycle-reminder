@@ -6,6 +6,8 @@ import android.app.DatePickerDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.provider.OpenableColumns;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -36,11 +38,14 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collections;
+import java.text.SimpleDateFormat;
 import java.util.Comparator;
+import java.util.Date;
+import java.util.Locale;
 import java.util.UUID;
 
 public class MainActivity extends Activity {
-    private static final String VERSION = "1.4";
+    private static final String VERSION = "1.5";
     private static final int REQ_SYNC_OPEN = 1001;
     private static final int REQ_SYNC_CREATE = 1002;
     private static final int REQ_POST_NOTIF = 1003;
@@ -106,6 +111,53 @@ public class MainActivity extends Activity {
         writeSyncFile();
     }
 
+    private String syncFileName() {
+        String name = prefs().getString("syncFileName", null);
+        if (name != null && !name.isEmpty()) return name;
+        Uri uri = syncUri();
+        return uri == null ? null : queryDisplayName(uri);
+    }
+
+    private String queryDisplayName(Uri uri) {
+        try (Cursor c = getContentResolver().query(uri, null, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (i >= 0) {
+                    String name = c.getString(i);
+                    if (name != null && !name.isEmpty()) return name;
+                }
+            }
+        } catch (Exception ignored) {}
+        String seg = uri.getLastPathSegment();
+        return seg != null && !seg.isEmpty() ? seg : "同期ファイル";
+    }
+
+    private static String formatSyncTime(long millis) {
+        return new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.JAPAN).format(new Date(millis));
+    }
+
+    private void recordSyncOk() {
+        prefs().edit().putLong("lastSyncAt", System.currentTimeMillis())
+            .remove("lastSyncError").apply();
+    }
+
+    private void recordSyncError(Exception e) {
+        String msg = e.getMessage();
+        if (msg == null || msg.isEmpty()) msg = e.getClass().getSimpleName();
+        if (msg.length() > 80) msg = msg.substring(0, 80);
+        prefs().edit().putString("lastSyncError",
+            formatSyncTime(System.currentTimeMillis()) + " " + msg).apply();
+    }
+
+    /** 状態行2: 最終同期時刻、失敗時は理由を時刻つきで出す。 */
+    private String lastSyncLine() {
+        String err = prefs().getString("lastSyncError", null);
+        if (err != null && !err.isEmpty()) return "最終同期：失敗（" + err + "）";
+        long at = prefs().getLong("lastSyncAt", 0);
+        if (at <= 0) return "最終同期：まだ同期していません";
+        return "最終同期：" + formatSyncTime(at);
+    }
+
     private void writeSyncFile() {
         final Uri uri = syncUri();
         if (uri == null || syncBusy) return;
@@ -115,26 +167,33 @@ public class MainActivity extends Activity {
             json = Store.toJson(data);
         } catch (Exception e) {
             syncBusy = false;
+            recordSyncError(e);
             return;
         }
         new Thread(() -> {
             try (OutputStream os = getContentResolver().openOutputStream(uri, "wt")) {
-                if (os != null) os.write(json.getBytes(StandardCharsets.UTF_8));
-            } catch (Exception ignored) {
-                // Drive 側がオフライン等でもローカル動作は続ける
+                if (os == null) throw new java.io.IOException("ファイルを開けませんでした");
+                os.write(json.getBytes(StandardCharsets.UTF_8));
+                recordSyncOk();
+            } catch (Exception e) {
+                // Drive 側がオフライン等でもローカル動作は続ける。失敗は状態行に残す
+                recordSyncError(e);
             } finally {
                 syncBusy = false;
             }
         }).start();
     }
 
-    /** 起動/復帰時: 同期ファイルを読み、差分があればマージして取り込む。 */
-    private void syncFromFile() {
+    private void syncFromFile() { syncFromFile(false); }
+
+    /** 起動/復帰/手動: 同期ファイルを読み、差分があればマージして取り込む。 */
+    private void syncFromFile(final boolean manual) {
         final Uri uri = syncUri();
         if (uri == null || syncBusy) return;
         syncBusy = true;
         new Thread(() -> {
             String text = null;
+            Exception error = null;
             try {
                 StringBuilder sb = new StringBuilder();
                 try (InputStream is = getContentResolver().openInputStream(uri);
@@ -143,26 +202,40 @@ public class MainActivity extends Activity {
                     while ((line = br.readLine()) != null) sb.append(line);
                 }
                 text = sb.toString();
-            } catch (Exception ignored) {}
+            } catch (Exception e) {
+                error = e;
+            }
             final String fileText = text;
+            final Exception readError = error;
             handler.post(() -> {
                 syncBusy = false;
+                if (readError != null) {
+                    recordSyncError(readError);
+                    if (manual) render();
+                    return;
+                }
                 if (fileText == null || fileText.trim().isEmpty()) {
                     writeSyncFile(); // 空ファイルには現状を書き込む
+                    if (manual) render();
                     return;
                 }
                 try {
                     CycleLogic.Data remote = Store.fromJson(fileText);
                     CycleLogic.Data merged = CycleLogic.merge(data, remote);
-                    if (!CycleLogic.equalsData(merged, data)) {
+                    boolean changed = !CycleLogic.equalsData(merged, data);
+                    if (changed) {
                         data = merged;
                         Store.save(MainActivity.this, data);
                         TaskWidgetProvider.requestUpdate(MainActivity.this);
-                        render();
                     }
+                    recordSyncOk();
                     // マージ結果がリモートと違う場合は書き戻して伝播させる
                     if (!CycleLogic.equalsData(merged, remote)) writeSyncFile();
-                } catch (Exception ignored) {}
+                    if (changed || manual) render();
+                } catch (Exception e) {
+                    recordSyncError(e);
+                    if (manual) render();
+                }
             });
         }).start();
     }
@@ -527,21 +600,26 @@ public class MainActivity extends Activity {
         card.setLayoutParams(clp);
 
         TextView head = new TextView(this);
-        head.setText("設定・同期");
+        head.setText("同期");
         head.setTextSize(16);
         head.setTypeface(Typeface.DEFAULT_BOLD);
         head.setTextColor(TEXT_DARK);
         card.addView(head);
 
-        TextView status = new TextView(this);
-        status.setTextSize(13);
-        status.setTextColor(TEXT_MUTED);
-        status.setPadding(0, dp(6), 0, 0);
         Uri uri = syncUri();
-        status.setText(uri == null
-            ? "同期ファイル：未選択（端末内だけに保存されています）\nGoogle Drive 上のファイルを選ぶと端末間で同期できます"
-            : "同期ファイル：選択済み\n変更のたびに自動で書き出し、起動時に取り込みます");
-        card.addView(status);
+        TextView status1 = new TextView(this);
+        status1.setTextSize(13);
+        status1.setTextColor(TEXT_MUTED);
+        status1.setPadding(0, dp(6), 0, 0);
+        status1.setText(uri == null ? "同期ファイル：未設定" : "同期ファイル：" + syncFileName());
+        card.addView(status1);
+
+        TextView status2 = new TextView(this);
+        status2.setTextSize(13);
+        status2.setTextColor(TEXT_MUTED);
+        status2.setPadding(0, dp(2), 0, 0);
+        status2.setText(lastSyncLine());
+        card.addView(status2);
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -550,47 +628,54 @@ public class MainActivity extends Activity {
         rlp.setMargins(0, dp(10), 0, 0);
         row.setLayoutParams(rlp);
         TextView pick = btn("同期ファイルを選ぶ", false);
-        pick.setOnClickListener(v -> {
-            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-            i.addCategory(Intent.CATEGORY_OPENABLE);
-            i.setType("application/json");
-            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-            startActivityForResult(i, REQ_SYNC_OPEN);
-        });
-        TextView create = btn("同期ファイルを作成", false);
-        create.setOnClickListener(v -> {
-            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-            i.addCategory(Intent.CATEGORY_OPENABLE);
-            i.setType("application/json");
-            i.putExtra(Intent.EXTRA_TITLE, "cycle-reminder-sync.json");
-            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-            startActivityForResult(i, REQ_SYNC_CREATE);
-        });
+        pick.setOnClickListener(v -> new AlertDialog.Builder(this)
+            .setTitle("同期ファイル")
+            .setItems(new CharSequence[]{"既存のファイルを選ぶ", "新しく作る"}, (d, which) -> {
+                if (which == 0) {
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("application/json");
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                        | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                    startActivityForResult(i, REQ_SYNC_OPEN);
+                } else {
+                    Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("application/json");
+                    i.putExtra(Intent.EXTRA_TITLE, "cycle-reminder-sync.json");
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                        | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                    startActivityForResult(i, REQ_SYNC_CREATE);
+                }
+            })
+            .setNegativeButton("キャンセル", null)
+            .show());
+        TextView now = btn("今すぐ同期する", false);
+        if (uri == null) {
+            now.setAlpha(0.4f);
+            now.setClickable(false);
+        } else {
+            now.setOnClickListener(v -> syncFromFile(true));
+        }
         row.addView(pick, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        LinearLayout.LayoutParams clp2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        clp2.setMargins(dp(10), 0, 0, 0);
-        row.addView(create, clp2);
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        nlp.setMargins(dp(10), 0, 0, 0);
+        row.addView(now, nlp);
         card.addView(row);
-
-        TextView now = btn("今すぐ同期", false);
-        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        nlp.setMargins(0, dp(10), 0, 0);
-        now.setLayoutParams(nlp);
-        now.setOnClickListener(v -> {
-            syncFromFile();
-            Toast.makeText(this, "同期を確認しました", Toast.LENGTH_SHORT).show();
-        });
-        card.addView(now);
 
         TextView note = new TextView(this);
         note.setTextSize(12);
         note.setTextColor(TEXT_MUTED);
         note.setPadding(0, dp(10), 0, 0);
-        note.setText("通知は毎日 09:00 に期限のタスクをお知らせします（補助）。本命のリマインダーはホーム画面のウィジェットです。");
+        note.setText("1台目で同期ファイルを作り、2台目では同じファイルを選んでください。変更は自動で同期されます。");
         card.addView(note);
+
+        TextView notif = new TextView(this);
+        notif.setTextSize(12);
+        notif.setTextColor(TEXT_MUTED);
+        notif.setPadding(0, dp(6), 0, 0);
+        notif.setText("通知は毎日 09:00 に期限のタスクをお知らせします（補助）。本命のリマインダーはホーム画面のウィジェットです。");
+        card.addView(notif);
         return card;
     }
 
@@ -778,7 +863,9 @@ public class MainActivity extends Activity {
             getContentResolver().takePersistableUriPermission(uri,
                 Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
         } catch (Exception ignored) {}
-        prefs().edit().putString("syncUri", uri.toString()).apply();
+        prefs().edit().putString("syncUri", uri.toString())
+            .putString("syncFileName", queryDisplayName(uri))
+            .remove("lastSyncError").apply();
         Toast.makeText(this, "同期ファイルを設定しました", Toast.LENGTH_SHORT).show();
         render();
         if (req == REQ_SYNC_CREATE) {
