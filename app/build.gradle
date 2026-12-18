@@ -1,12 +1,12 @@
 plugins { id "com.android.application" }
 android {
-    namespace "jp.muse.cyclereminder"
-    compileSdk 34
+    namespace "io.github.khys.cyclereminder"
+    compileSdk 36
     defaultConfig {
-        applicationId "jp.muse.cyclereminder"
+        applicationId "io.github.khys.cyclereminder"
         minSdk 24
-        targetSdk 34
-        versionCode 6
-        versionName "1.5"
+        targetSdk 36
+        versionCode 7
+        versionName "1.6"
     }
 }

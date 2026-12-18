@@ -1,4 +1,4 @@
-import jp.muse.cyclereminder.CycleLogic;
+import io.github.khys.cyclereminder.CycleLogic;
 
 import java.util.ArrayList;
 

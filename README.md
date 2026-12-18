@@ -9,7 +9,7 @@ Java + AndroidフレームワークAPIのみで実装しており、外部ライ
 
 個人利用を想定した debug ビルドです（Playストア配布・正式署名はしていません）。
 
-- パッケージ名: `jp.muse.cyclereminder`
+- パッケージ名: `io.github.khys.cyclereminder`
 - minSdk 24（Android 7.0〜）/ targetSdk 34
 - 権限: 通知（POST_NOTIFICATIONS、Android 13+）と再起動時のアラーム復旧（RECEIVE_BOOT_COMPLETED）のみ
 
@@ -120,6 +120,7 @@ bash tests/run-tests.sh   # 35件
 
 ## バージョン履歴（要約）
 
+- **1.6**: パッケージ名を `io.github.khys.cyclereminder` に変更、レポート送信（ログと状態の共有・クラッシュ自動記録）を追加、targetSdk 36
 - **1.5**: 同期カードの表示を統一（ファイル名・最終同期時刻・失敗理由の表示、「今すぐ同期する」ボタン）
 - **1.4**: ランチャーアイコンを月の満ち欠け（紺地）に変更
 - **1.1〜1.3**: 追加フォームの「前回やった日」入力欄を改善（幅いっぱいの
