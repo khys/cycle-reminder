@@ -2,7 +2,7 @@
 # Play Console 内部テスト用 AAB を手作業で作るスクリプト。
 # 先に build-manual.sh を実行して dex とコンパイル済みリソースを用意すること。
 # 生成物: CycleReminder.aab（KEYSTORE 環境変数の鍵で署名。Play ではアップロード鍵）
-# バージョン: versionCode 7 / versionName 1.6 (build-manual.sh と合わせて変更)
+# バージョン: versionCode 8 / versionName 1.7 (build-manual.sh と合わせて変更)
 set -e
 cd "$(dirname "$0")"
 TC="${ANDROID_TOOLCHAIN:-$HOME/workspace/android-toolchain}"
@@ -33,7 +33,7 @@ echo "[1/4] aapt2 link (proto format)"
 aapt2 link --proto-format -o "$AAB_OUT/proto.apk" -I "$AJAR" \
   --manifest app/src/main/AndroidManifest.xml \
   --min-sdk-version 24 --target-sdk-version 36 \
-  --version-code 7 --version-name 1.6 --auto-add-overlay \
+  --version-code 8 --version-name 1.7 --auto-add-overlay \
   "$OUT/res.zip"
 
 echo "[2/4] assemble base module"

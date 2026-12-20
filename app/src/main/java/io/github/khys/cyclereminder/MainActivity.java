@@ -45,7 +45,7 @@ import java.util.Locale;
 import java.util.UUID;
 
 public class MainActivity extends Activity {
-    private static final String VERSION = "1.6";
+    private static final String VERSION = "1.7";
     private static final int REQ_SYNC_OPEN = 1001;
     private static final int REQ_SYNC_CREATE = 1002;
     private static final int REQ_POST_NOTIF = 1003;
@@ -720,9 +720,7 @@ public class MainActivity extends Activity {
                 if (which == 0) {
                     addCompletion(t, Store.todayEpochDay());
                 } else {
-                    Long last = CycleLogic.lastCompletionDay(t);
-                    long base = last != null ? last : Store.todayEpochDay();
-                    pickDate(base, day -> addCompletion(t, day));
+                    pickDate(Store.todayEpochDay(), day -> addCompletion(t, day));
                 }
             })
             .setNegativeButton("キャンセル", null)
