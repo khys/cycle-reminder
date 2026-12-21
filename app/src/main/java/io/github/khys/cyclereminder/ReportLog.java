@@ -3,6 +3,7 @@ package io.github.khys.cyclereminder;
 import android.Manifest;
 import android.app.AlarmManager;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.os.Build;
@@ -17,12 +18,16 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
 
-/** On-device event/crash log plus the shareable report text.
- * The report never contains task names or sync file contents; it is
- * only sent when the user taps the report button and picks a destination. */
+/** On-device event/crash log plus the report text sent via ReportSender.
+ * 機微データの除外: 本文にはタスク名・同期ファイル名・同期ファイルの
+ * 中身を含めない (件数・状態・エラー分類のみ)。イベントログにも
+ * タスク名を書かないこと。送信は「レポートを送信」ボタンと、
+ * 未送信クラッシュ記録の次回起動時自動送信のみ。 */
 public final class ReportLog {
     private static final String EVENTS = "events.log";
     private static final String CRASH = "crash.log";
+    private static final String PENDING = "pending-report.txt";
+    private static final String STATE_PREFS = "report_state";
     private static final int MAX_EVENT_LINES = 200;
     private static final int MAX_CRASH_CHARS = 32 * 1024;
 
@@ -62,8 +67,72 @@ public final class ReportLog {
                 text = text.substring(text.length() - MAX_CRASH_CHARS);
             }
             write(ctx, CRASH, text);
+            state(ctx).edit().putBoolean("crashUnsent", true).apply();
         } catch (Exception ignored) {
         }
+    }
+
+    // ---- 送信状態 (診断カード表示・再送・クラッシュ自動送信用) ----
+
+    private static SharedPreferences state(Context ctx) {
+        return ctx.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE);
+    }
+
+    /** 未送信のクラッシュ記録があるか。既存インストールで crash.log
+     * だけある場合も未送信として扱う (初回だけ prefs が無い)。 */
+    public static boolean hasUnsentCrash(Context ctx) {
+        SharedPreferences sp = state(ctx);
+        if (sp.contains("crashUnsent")) return sp.getBoolean("crashUnsent", false);
+        return !read(ctx, CRASH).isEmpty();
+    }
+
+    /** 送信結果を記録する。成功時は未送信クラッシュと再送待ちを消す
+     * (本文にクラッシュ記録が含まれるため)。失敗時は同じ本文を
+     * 再送待ちとして保存する。 */
+    public static synchronized void recordSendResult(Context ctx, boolean ok,
+                                                     String message,
+                                                     String kind, String body) {
+        SharedPreferences.Editor e = state(ctx).edit()
+                .putLong("lastSendAt", System.currentTimeMillis())
+                .putBoolean("lastSendOk", ok)
+                .putString("lastSendMessage", message == null ? "" : message);
+        if (ok) {
+            e.putBoolean("crashUnsent", false).remove("pendingKind");
+            try {
+                new File(ctx.getFilesDir(), PENDING).delete();
+            } catch (Exception ignored) {
+            }
+        } else {
+            e.putString("pendingKind", kind);
+            try {
+                write(ctx, PENDING, body == null ? "" : body);
+            } catch (Exception ignored) {
+            }
+        }
+        e.apply();
+    }
+
+    public static long lastSendAt(Context ctx) {
+        return state(ctx).getLong("lastSendAt", 0);
+    }
+
+    public static boolean lastSendOk(Context ctx) {
+        return state(ctx).getBoolean("lastSendOk", false);
+    }
+
+    public static String lastSendMessage(Context ctx) {
+        return state(ctx).getString("lastSendMessage", "");
+    }
+
+    /** 再送待ちの本文。無ければ null。 */
+    public static String pendingBody(Context ctx) {
+        String body = read(ctx, PENDING);
+        return body.isEmpty() ? null : body;
+    }
+
+    public static String pendingKind(Context ctx) {
+        String kind = state(ctx).getString("pendingKind", null);
+        return kind == null || kind.isEmpty() ? "manual" : kind;
     }
 
     private static String read(Context ctx, String name) {
@@ -90,6 +159,8 @@ public final class ReportLog {
                                      String lastSyncLine) {
         StringBuilder sb = new StringBuilder();
         sb.append("周期リマインダー レポート\n");
+        // 機微データ除外の明記: タスク名・同期ファイル名/中身は含めない。
+        sb.append("note: task names and sync file name/contents are not included\n");
         try {
             PackageInfo pi = ctx.getPackageManager()
                     .getPackageInfo(ctx.getPackageName(), 0);

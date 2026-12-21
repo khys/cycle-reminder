@@ -45,7 +45,7 @@ import java.util.Locale;
 import java.util.UUID;
 
 public class MainActivity extends Activity {
-    private static final String VERSION = "1.7";
+    private static final String VERSION = "1.8";
     private static final int REQ_SYNC_OPEN = 1001;
     private static final int REQ_SYNC_CREATE = 1002;
     private static final int REQ_POST_NOTIF = 1003;
@@ -66,6 +66,7 @@ public class MainActivity extends Activity {
     private TextView undoLabel;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private volatile boolean syncBusy = false;
+    private volatile boolean reportSending = false;
 
     // 新規追加フォームの「前回やった日」状態
     private Long formLastDoneDay = null;   // 日付フィールドの値 (初期値=今日)
@@ -88,6 +89,11 @@ public class MainActivity extends Activity {
             requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, REQ_POST_NOTIF);
         }
         syncFromFile();
+        // 未送信クラッシュ記録は起動時に自動送信する (失敗時は再送待ちに残る)。
+        if (ReportLog.hasUnsentCrash(this)) {
+            sendReport("crash",
+                ReportLog.buildReport(this, data, reportSyncLine()), false);
+        }
     }
 
     @Override protected void onResume() {
@@ -153,6 +159,16 @@ public class MainActivity extends Activity {
     private String lastSyncLine() {
         String err = prefs().getString("lastSyncError", null);
         if (err != null && !err.isEmpty()) return "最終同期：失敗（" + err + "）";
+        long at = prefs().getLong("lastSyncAt", 0);
+        if (at <= 0) return "最終同期：まだ同期していません";
+        return "最終同期：" + formatSyncTime(at);
+    }
+
+    /** レポート本文用の同期状態。エラー詳細 (同期ファイル名等が混じりうる)
+     * は含めず、状態と時刻だけにする。 */
+    private String reportSyncLine() {
+        String err = prefs().getString("lastSyncError", null);
+        if (err != null && !err.isEmpty()) return "最終同期：失敗";
         long at = prefs().getLong("lastSyncAt", 0);
         if (at <= 0) return "最終同期：まだ同期していません";
         return "最終同期：" + formatSyncTime(at);
@@ -334,6 +350,7 @@ public class MainActivity extends Activity {
 
         contentBox.addView(addTaskCard());
         contentBox.addView(syncCard());
+        contentBox.addView(diagCard());
     }
 
     private LinearLayout taskCard(final CycleLogic.TaskData t, long today) {
@@ -683,20 +700,104 @@ public class MainActivity extends Activity {
         notif.setText("通知は毎日 09:00 に期限のタスクをお知らせします（補助）。本命のリマインダーはホーム画面のウィジェットです。");
         card.addView(notif);
 
-        TextView report = btn("レポートを送信", false);
-        LinearLayout.LayoutParams repLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        repLp.setMargins(0, dp(10), 0, 0);
-        report.setLayoutParams(repLp);
-        report.setOnClickListener(v -> {
-            Intent i = new Intent(Intent.ACTION_SEND);
-            i.setType("text/plain");
-            i.putExtra(Intent.EXTRA_SUBJECT, "周期リマインダー レポート");
-            i.putExtra(Intent.EXTRA_TEXT, ReportLog.buildReport(this, data, lastSyncLine()));
-            startActivity(Intent.createChooser(i, "レポートを送信"));
-        });
-        card.addView(report);
         return card;
+    }
+
+    // ---------- 診断カード (レポート送信) ----------
+    private LinearLayout diagCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(16), dp(14), dp(16), dp(16));
+        card.setBackground(flatCard(20));
+        flatten(card);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.setMargins(0, dp(14), 0, 0);
+        card.setLayoutParams(clp);
+
+        TextView head = new TextView(this);
+        head.setText("診断");
+        head.setTextSize(16);
+        head.setTypeface(Typeface.DEFAULT_BOLD);
+        head.setTextColor(TEXT_DARK);
+        card.addView(head);
+
+        TextView status1 = new TextView(this);
+        status1.setTextSize(13);
+        status1.setTextColor(TEXT_MUTED);
+        status1.setPadding(0, dp(6), 0, 0);
+        long at = ReportLog.lastSendAt(this);
+        if (reportSending) {
+            status1.setText("レポートを送信中…");
+        } else if (at <= 0) {
+            status1.setText("最終送信：まだ送信していません");
+        } else if (ReportLog.lastSendOk(this)) {
+            status1.setText("最終送信：" + formatSyncTime(at) + " 成功");
+        } else {
+            status1.setText("最終送信：" + formatSyncTime(at) + " 失敗（"
+                + ReportLog.lastSendMessage(this) + "）");
+        }
+        card.addView(status1);
+
+        TextView status2 = new TextView(this);
+        status2.setTextSize(13);
+        status2.setTextColor(TEXT_MUTED);
+        status2.setPadding(0, dp(2), 0, 0);
+        status2.setText("未送信のクラッシュ記録："
+            + (ReportLog.hasUnsentCrash(this) ? "あり" : "なし"));
+        card.addView(status2);
+
+        TextView send = btn(reportSending ? "送信中…" : "レポートを送信", false);
+        LinearLayout.LayoutParams sendLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sendLp.setMargins(0, dp(10), 0, 0);
+        send.setLayoutParams(sendLp);
+        if (reportSending) {
+            send.setAlpha(0.4f);
+            send.setClickable(false);
+        } else {
+            send.setOnClickListener(v -> sendReport("manual",
+                ReportLog.buildReport(this, data, reportSyncLine()), true));
+        }
+        card.addView(send);
+
+        final String pending = ReportLog.pendingBody(this);
+        if (pending != null && !reportSending) {
+            TextView retry = btn("再送", false);
+            LinearLayout.LayoutParams retryLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            retryLp.setMargins(0, dp(10), 0, 0);
+            retry.setLayoutParams(retryLp);
+            final String kind = ReportLog.pendingKind(this);
+            retry.setOnClickListener(v -> sendReport(kind, pending, true));
+            card.addView(retry);
+        }
+
+        TextView note = new TextView(this);
+        note.setTextSize(12);
+        note.setTextColor(TEXT_MUTED);
+        note.setPadding(0, dp(10), 0, 0);
+        note.setText("不具合の調査用に、アプリの状態とログを送信します。タスク名や同期ファイルの中身は含まれません。");
+        card.addView(note);
+        return card;
+    }
+
+    /** レポートを即送信する。結果は診断カードの状態行に残し、
+     * 失敗時は同じ本文を再送待ちとして保存する (共有シートなし)。 */
+    private void sendReport(final String kind, final String body,
+                            final boolean toastResult) {
+        if (reportSending) return;
+        reportSending = true;
+        render();
+        new Thread(() -> ReportSender.send(this, kind, body, (ok, message) ->
+            handler.post(() -> {
+                reportSending = false;
+                ReportLog.recordSendResult(this, ok, message, kind, body);
+                if (toastResult) {
+                    Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+                }
+                render();
+            }))).start();
     }
 
     // ---------- actions ----------
