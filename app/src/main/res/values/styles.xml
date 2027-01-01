@@ -2,12 +2,24 @@
 <resources>
     <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#00796B</item>
+        <item name="android:colorAccent">#6A1B9A</item>
         <item name="android:statusBarColor">#FFFFFF</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:navigationBarColor">#F7F8FA</item>
         <item name="android:windowBackground">#F7F8FA</item>
     </style>
+    <!-- 旧View部品（ダイアログ等）でも影を付けない。
+         tests/check-flat-buttons.sh がこの指定の残存を守る。
+         colorAccent はアプリ色の紫 #6A1B9A（元の色は#00796B
+         （デイリーと同色）だが見分けのため紫#6A1B9Aを採用
+         （2027-01-01ユーザー決定）。日付選択・ダイアログの
+         アクセント。テーマ色ポリシーB）。 -->
+    <style name="FlatButton" parent="android:Widget.Material.Button">
+        <item name="android:elevation">0dp</item>
+        <item name="android:stateListAnimator">@null</item>
+    </style>
+    <!-- ウィジェットの初期レイアウト（widget_tasks.xml）用。
+         Glance 描画が届くまでの表示で、従来の見た目を保つ。 -->
     <style name="WidgetRow">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>

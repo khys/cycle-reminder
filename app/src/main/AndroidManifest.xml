@@ -1,9 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.khys.cyclereminder">
+<!-- versionCode 10 / versionName 1.9 — keep in sync with app/build.gradle -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- 診断レポートの送信に必要。それ以外の通信はしない -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 再起動後に通知・日付切り替わりアラームを張り直す -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 毎日 09:00 の期限通知（Android 13+ は実行時に許可を求める） -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 09:00 / 00:05 の正確なアラーム（許可が無い場合は不正確な
+         アラームに落とす。AlarmHelper 参照） -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+
+    <!-- Glance (v1.9 ウィジェット) が引き込む WorkManager の
+         ライブラリマニフェストが宣言する、このアプリでは使わない
+         権限を取り除く。merged manifest の権限は上の4つ（＋
+         AndroidX が足す自前 signature 権限）だけに保ち、
+         tests/check-merged-permissions.py が守る。Glance の更新で
+         どれかが必要になったらその検査が CI を止めるので、
+         そのときに再検討する（スキャン v1.4／ホームウィジェット
+         v0.6 と同じ削減。ただし RECEIVE_BOOT_COMPLETED は
+         自前のアラーム復旧に使うため残す）。
+         - FOREGROUND_SERVICE: expedited / foreground work 用。
+           Glance 1.1.1 は setExpedited も setForeground も呼ばない。
+         - ACCESS_NETWORK_STATE: WorkManager のネットワーク制約用。
+           Glance は制約なしの one-time work だけを入れる。
+         - WAKE_LOCK: API 23 未満／foreground work／旧アラーム経路用。
+           minSdk は 24 で、通常の work は JobScheduler が保持する。 -->
+    <uses-permission
+        android:name="android.permission.FOREGROUND_SERVICE"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.ACCESS_NETWORK_STATE"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.WAKE_LOCK"
+        tools:node="remove" />
 
     <application android:name="io.github.khys.cyclereminder.CycleApp" android:label="周期リマインダー" android:theme="@style/AppTheme"
         android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round">
@@ -14,7 +46,11 @@
             </intent-filter>
         </activity>
 
-        <receiver android:name="io.github.khys.cyclereminder.TaskWidgetProvider" android:exported="false"
+        <!-- Glance ウィジェット。プロバイダ名は RemoteViews 時代と
+             同じ TaskWidgetProvider のまま（配置を引き継ぐため）。
+             exported は Glance の型（スキャン／ホームウィジェット）
+             に合わせて true。 -->
+        <receiver android:name="io.github.khys.cyclereminder.TaskWidgetProvider" android:exported="true"
             android:label="周期リマインダー">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

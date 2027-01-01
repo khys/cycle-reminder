@@ -15,5 +15,12 @@ build/
 tests/build/
 
 # プレビュー・候補画像
+# (preview/ の最悪ケースゲート画像は追跡する。実機スクショと
+#  確認記録は含めない)
 icon-*.png
 preview-*.png
+preview/shots/
+preview/*-check.md
+*.aab
+*.idsig
+.gradle/

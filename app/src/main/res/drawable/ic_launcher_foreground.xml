@@ -29,7 +29,7 @@
         android:fillColor="#FFFFFF"
         android:pathData="M24,54 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0 z" />
     <path
-        android:fillColor="#16215C"
+        android:fillColor="#45165C"
         android:pathData="M29.9,51.5 a8.6,8.6 0 1,0 17.2,0 a8.6,8.6 0 1,0 -17.2,0 z" />
     <!-- half moon: filled left half + outline -->
     <path
