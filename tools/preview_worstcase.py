@@ -2,14 +2,16 @@
 """画面プレビュー生成 (実レイアウトの近似描画)。
 
 通常 (360dp・フォント1.0倍) と最悪ケース (320dp・フォント1.3倍・
-ステータスバー込み) の2枚を生成し、長いタスク名の折り返しと
-チップ・ボタンラベルの収まりを確認する。v1.9 Compose 化後の寸法
+ステータスバー込み、明暗両方) を生成し、長いタスク名の折り返しと
+チップ・ボタンラベルの収まりを確認する。v1.10 ui-kit 化後の寸法
 （FlatTheme: 見出し17sp/本文14sp/ボタン15sp、タスク名18sp、
-アプリ色 #6A1B9A）に合わせた近似。プレビューは寸法確認であり
+FlatChip 高さ36dp固定・左右余白14dp、アプリ色 #6A1B9A、暗テーマは
+accent を白へ35%寄せ）に合わせた近似。プレビューは寸法確認であり
 描画証明ではない。生成したら必ず開いて見ること。
 
-出力: preview/main-360.png（通常）と preview/main-320-font13.png
-（最悪ケース。tests/check-screen-previews.sh が存在を必須にする）
+出力: preview/main-360.png（通常）と preview/main-320-font13.png /
+preview/main-dark-320-font13.png（最悪ケース明暗。
+tests/check-screen-previews.sh が存在を必須にする）
 実行: python3 tools/preview_worstcase.py
 """
 from PIL import Image, ImageDraw, ImageFont
@@ -24,8 +26,24 @@ BG, CARD, DARK, MUTED, BORDER = (247, 248, 250), (255, 255, 255), (33, 37, 41), 
 ACCENT = (106, 27, 154)
 NAVY = (35, 47, 62)
 DANGER = (198, 40, 40)
-CHIP_BG = (238, 243, 242)
+CHIP_BG = (242, 244, 246)
 SECONDARY = (242, 244, 246)
+PRIMARY_FG = (255, 255, 255)
+STATUS_FG = (247, 248, 250)
+
+LIGHT = dict(BG=(247, 248, 250), CARD=(255, 255, 255), DARK=(33, 37, 41),
+             MUTED=(117, 117, 117), BORDER=(220, 224, 228),
+             ACCENT=(106, 27, 154), NAVY=(35, 47, 62), DANGER=(198, 40, 40),
+             CHIP_BG=(242, 244, 246), SECONDARY=(242, 244, 246),
+             PRIMARY_FG=(255, 255, 255), STATUS_FG=(247, 248, 250))
+# ui-kit FlatPalettes.Dark。accent は白へ35%寄せ、主ボタン文字は黒側
+# （flatOnAccent のコントラスト判定）。状態チップ文字は背景色側。
+DARKP = dict(BG=(18, 20, 23), CARD=(28, 31, 36), DARK=(242, 244, 246),
+             MUTED=(173, 181, 189), BORDER=(58, 65, 74),
+             ACCENT=(158, 109, 189), NAVY=(220, 227, 234),
+             DANGER=(255, 138, 128), CHIP_BG=(38, 43, 50),
+             SECONDARY=(38, 43, 50), PRIMARY_FG=(0, 0, 0),
+             STATUS_FG=(18, 20, 23))
 
 
 class Canvas:
@@ -34,7 +52,7 @@ class Canvas:
     def __init__(self, width_dp, font_scale):
         self.w = width_dp * 2  # 2x で描画
         self.font_scale = font_scale
-        self.img = Image.new("RGB", (self.w, 4200), BG)
+        self.img = Image.new("RGB", (self.w, 6400), BG)
         self.d = ImageDraw.Draw(self.img)
 
     def px(self, dp):
@@ -85,7 +103,7 @@ class Canvas:
         tw = self.d.textlength(label, font=f)
         assert tw <= self.px(w_dp) - 32, \
             f"button label overflow: {label} {tw}>{self.px(w_dp)}"
-        color = (255, 255, 255) if primary else (DANGER if danger else NAVY)
+        color = PRIMARY_FG if primary else (DANGER if danger else NAVY)
         self.d.text(
             (self.px(x_dp) + (self.px(w_dp) - tw) / 2,
              self.px(y_dp) + (self.px(h) - 15 * 2 * self.font_scale) / 2),
@@ -94,20 +112,21 @@ class Canvas:
 
     def chip(self, x_right_dp, y_dp, label, bg, fg, bold=False):
         f = self.font(13, bold)
-        w = self.d.textlength(label, font=f) / 2 + 20  # padding 10dp x2
-        h = 13 * self.font_scale * 1.35 + 14
+        w = self.d.textlength(label, font=f) / 2 + 28  # padding 14dp x2
+        h = 36  # FlatChipHeight 固定
         x = x_right_dp - w
         self.d.rounded_rectangle(
             [self.px(x), self.px(y_dp), self.px(x + w), self.px(y_dp + h)],
             radius=int(self.px(h) / 2), fill=bg, outline=BORDER, width=2)
         self.d.text(
-            (self.px(x) + 20, self.px(y_dp) + 14),
+            (self.px(x) + 28,
+             self.px(y_dp) + (self.px(h) - 13 * 2 * self.font_scale) / 2),
             label, font=f, fill=fg)
         return x, h
 
     def status_chip(self, x_right_dp, y_dp, label, kind):
         bg = {"overdue": DANGER, "today": ACCENT, "future": CHIP_BG}[kind]
-        fg = DARK if kind == "future" else (255, 255, 255)
+        fg = DARK if kind == "future" else STATUS_FG
         f = self.font(14, True)
         w = self.d.textlength(label, font=f) / 2 + 24
         h = 14 * self.font_scale * 1.35 + 10
@@ -141,8 +160,14 @@ def task_card(c, y, name, status, kind, sub):
     name_h = len(name_lines) * 18 * c.font_scale * 1.35
     sub_lines = c.wrap(sub, c.font(13), c.px(inner_w))
     sub_h = len(sub_lines) * 13 * c.font_scale * 1.35
-    chip_h = 13 * c.font_scale * 1.35 + 14
-    h = 14 + max(name_h, 30) + 6 + sub_h + 8 + chip_h + 14
+    chip_h = 36
+    # FlatChip 4つの合計幅。狭幅・大フォントでは FlowRow で2段に折り返す
+    chip_labels = ["完了", "履歴", "編集", "削除"]
+    chips_w = sum(c.d.textlength(t, font=c.font(13, t == "完了")) / 2 + 28
+                  for t in chip_labels) + 8 * 3
+    chip_rows = 1 if chips_w <= inner_w else 2
+    h = (14 + max(name_h, 30) + 6 + sub_h + 8
+         + chip_rows * chip_h + (chip_rows - 1) * 8 + 14)
     c.card(16, y, width_dp - 32, h)
     yy = y + 14
     c.block(inner_x, yy, name, 18, DARK, True, inner_w - 90)
@@ -150,15 +175,18 @@ def task_card(c, y, name, status, kind, sub):
     yy += max(name_h, 30) + 6
     yy = c.block(inner_x, yy, sub, 13, MUTED, False, inner_w)
     yy += 8
-    x = inner_x + inner_w
-    for label, bg, fg, bold in [
-            ("削除", SECONDARY, DANGER, False),
-            ("編集", SECONDARY, NAVY, False),
-            ("履歴", SECONDARY, NAVY, False),
-            ("完了", ACCENT, (255, 255, 255), True)]:
-        x, _ = c.chip(x, yy, label, bg, fg, bold)
-        x -= 8
-    assert x >= inner_x - 8, f"task chips overflow: left={x} inner={inner_x}"
+    # 右寄せ FlowRow の近似: 収まらなければ 完了・履歴 / 編集・削除 の2段
+    rows = [[("完了", ACCENT, PRIMARY_FG, True), ("履歴", CARD, DARK, False),
+             ("編集", CARD, DARK, False), ("削除", CARD, DANGER, False)]]
+    if chip_rows == 2:
+        rows = [rows[0][:2], rows[0][2:]]
+    for row in rows:
+        x = inner_x + inner_w
+        for label, bg, fg, bold in reversed(row):
+            x, _ = c.chip(x, yy, label, bg, fg, bold)
+            x -= 8
+        assert x >= inner_x - 8, f"task chips overflow: left={x} inner={inner_x}"
+        yy += chip_h + 8
     return y + h
 
 
@@ -175,14 +203,15 @@ def field(c, x, y, w, text, muted=False):
     return y + h
 
 
-def render(width_dp, font_scale, out):
+def render(width_dp, font_scale, out, dark=False):
+    globals().update(DARKP if dark else LIGHT)
     c = Canvas(width_dp, font_scale)
     d = c.d
     # ステータスバー
-    d.rectangle([0, 0, c.w, c.px(24)], fill=(255, 255, 255))
+    d.rectangle([0, 0, c.w, c.px(24)], fill=CARD)
     d.text((c.px(8), c.px(5)), "12:34", font=c.font(11), fill=DARK)
     # ヘッダー
-    d.rectangle([0, c.px(24), c.w, c.px(24 + 58)], fill=(255, 255, 255))
+    d.rectangle([0, c.px(24), c.w, c.px(24 + 58)], fill=CARD)
     d.rounded_rectangle(
         [c.px(18), c.px(24 + 14), c.px(23), c.px(24 + 44)],
         radius=6, fill=ACCENT)
@@ -257,6 +286,37 @@ def render(width_dp, font_scale, out):
                  12, MUTED, False, inner_w)
     end_layer(c, top, yy + 14, width_dp)
     y = yy + 14
+    # 設定カード（表示テーマ選択）
+    y += 14
+    top = y
+    begin_layer(c)
+    yy = top + 14
+    yy = c.block(inner_x, yy, "設定", 16, DARK, True, inner_w)
+    yy = c.block(inner_x, yy + 8, "表示テーマ", 14, DARK, False, inner_w)
+    yy += 8
+    # FlatThemeModeSelector: システム全幅、明るい/暗い半分ずつ、高さ48
+    for (label, x, w, selected) in [
+            ("システムに従う", inner_x, inner_w, True),
+            ("明るい", inner_x, (inner_w - 6) / 2, False),
+            ("暗い", inner_x + (inner_w - 6) / 2 + 6, (inner_w - 6) / 2, False)]:
+        if label == "明るい":
+            yy += 48 + 6
+        c.d.rounded_rectangle(
+            [c.px(x), c.px(yy), c.px(x + w), c.px(yy + 48)],
+            radius=22, fill=SECONDARY if selected else CARD,
+            outline=ACCENT if selected else BORDER, width=2)
+        f = c.font(14, selected)
+        tw = c.d.textlength(label, font=f)
+        assert tw <= c.px(w) - 16, f"theme option overflow: {label}"
+        c.d.text((c.px(x) + (c.px(w) - tw) / 2,
+                  c.px(yy) + (c.px(48) - 14 * 2 * c.font_scale) / 2),
+                 label, font=f, fill=DARK)
+    yy += 48
+    yy = c.block(inner_x, yy + 8,
+                 "ホーム画面のウィジェットは白地のままです。",
+                 12, MUTED, False, inner_w)
+    end_layer(c, top, yy + 14, width_dp)
+    y = yy + 14
     # 診断カード
     y += 14
     top = y
@@ -283,3 +343,4 @@ def render(width_dp, font_scale, out):
 if __name__ == "__main__":
     render(360, 1.0, "preview/main-360.png")
     render(320, 1.3, "preview/main-320-font13.png")
+    render(320, 1.3, "preview/main-dark-320-font13.png", dark=True)

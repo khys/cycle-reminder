@@ -29,6 +29,11 @@ for f in $(grep -rl 'setContent' "$SRC" --include='*Activity.kt'); do
     echo "FAIL: no worst-case preview for $base (expected preview/$stem-320-font13*.png)"
     fail=1
   fi
+  # 表示テーマ（明暗）があるため、暗テーマの最悪ケースも必須
+  if ! ls preview/"$stem"-dark-320-font13*.png >/dev/null 2>&1; then
+    echo "FAIL: no dark worst-case preview for $base (expected preview/$stem-dark-320-font13*.png)"
+    fail=1
+  fi
 done
 if [ "$fail" -eq 0 ]; then
   echo "screen-preview check: OK"

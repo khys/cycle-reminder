@@ -3,6 +3,7 @@ package io.github.khys.cyclereminder
 import android.app.AlertDialog
 import android.app.DatePickerDialog
 import android.content.Intent
+import android.content.res.Configuration
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.database.Cursor
@@ -23,7 +24,10 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -52,6 +56,21 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.khys.uikit.BodyText
+import io.github.khys.uikit.FlatButton
+import io.github.khys.uikit.FlatCard
+import io.github.khys.uikit.FlatCheckbox
+import io.github.khys.uikit.FlatChip
+import io.github.khys.uikit.FlatOutlinedButton
+import io.github.khys.uikit.FlatTextField
+import io.github.khys.uikit.FlatTheme
+import io.github.khys.uikit.FlatThemeMode
+import io.github.khys.uikit.FlatThemeModeSelector
+import io.github.khys.uikit.MutedText
+import io.github.khys.uikit.NoteText
+import io.github.khys.uikit.SectionTitle
+import io.github.khys.uikit.flatAccent
+import io.github.khys.uikit.flatPalette
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStream
@@ -66,6 +85,9 @@ import java.util.UUID
  * 周期リマインダー
  *
  * v1.9 で画面だけ Jetpack Compose 化し、ウィジェットを Glance 化した。
+ * v1.10 で共通UIライブラリ ui-kit（v0.1.5）へ移し、表示テーマ
+ * （システム／明るい／暗い）の切り替えを追加した。ウィジェットは
+ * 白地のまま（ダーク化は別途デザイン判断）。
  * 周期判定（CycleLogic）・通知（AlarmHelper / AlarmReceiver）・
  * 同期（SAF の JSON ファイル）・保存（Store）・診断レポート送信の
  * ロジックは従来の Java のまま。保存形式（filesDir/data.json と
@@ -79,7 +101,7 @@ import java.util.UUID
 class MainActivity : ComponentActivity() {
 
     companion object {
-        private const val VERSION = "1.9"
+        private const val VERSION = "1.10"
         private const val REQ_SYNC_OPEN = 1001
         private const val REQ_SYNC_CREATE = 1002
         private const val REQ_POST_NOTIF = 1003
@@ -92,6 +114,7 @@ class MainActivity : ComponentActivity() {
     // ---- 画面の状態 (Compose が読む) ----
     private var uiTick by mutableIntStateOf(0)
     private var reportSending by mutableStateOf(false)
+    private var themeMode by mutableStateOf(FlatThemeMode.System)
     private var undoText by mutableStateOf<String?>(null)
     private var undoAction: (() -> Unit)? = null
     private val hideUndo = Runnable { undoText = null }
@@ -112,13 +135,20 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         data = Store.load(this)
         formLastDoneDay = Store.todayEpochDay()
+        themeMode = when (prefs().getString("themeMode", "system")) {
+            "light" -> FlatThemeMode.Light
+            "dark" -> FlatThemeMode.Dark
+            else -> FlatThemeMode.System
+        }
         setContent {
             // アプリ色: 紫 #6A1B9A。元の色は#00796B（デイリーと同色）
             // だが見分けのため紫#6A1B9Aを採用（2027-01-01ユーザー決定）。
             // テーマ色ポリシーBの型として FlatTheme の accent に1つ渡す。
             // 「今日」チップもこの色に連動する（遅れ=赤・未来=薄灰との
             // 区別は保たれる）。アイコン地は同系の深い紫 #45165C。
-            FlatTheme(accent = Color(0xFF6A1B9A)) {
+            // 共通ライブラリ ui-kit の FlatTheme へ accent と明暗モードを渡す。
+            // モードの保存はアプリ側（prefs の themeMode、既定はシステム）。
+            FlatTheme(accent = Color(0xFF6A1B9A), mode = themeMode) {
                 HomeScreen()
             }
         }
@@ -333,14 +363,14 @@ class MainActivity : ComponentActivity() {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(FlatColors.Background)
+                .background(flatPalette().background)
                 .safeDrawingPadding(),
         ) {
             // ヘッダー（白地＋アプリ色のアクセントバー）
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color.White)
+                    .background(flatPalette().surface)
                     .padding(horizontal = 18.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -354,7 +384,7 @@ class MainActivity : ComponentActivity() {
                     "周期リマインダー",
                     fontSize = 21.sp,
                     fontWeight = FontWeight.Bold,
-                    color = FlatColors.TextDark,
+                    color = flatPalette().text,
                     modifier = Modifier.padding(start = 12.dp),
                 )
             }
@@ -362,7 +392,7 @@ class MainActivity : ComponentActivity() {
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(1.dp)
-                    .background(FlatColors.Border),
+                    .background(flatPalette().border),
             )
 
             Column(
@@ -390,7 +420,7 @@ class MainActivity : ComponentActivity() {
                     },
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
-                    color = FlatColors.TextDark,
+                    color = flatPalette().text,
                     modifier = Modifier.padding(top = 2.dp, bottom = 4.dp),
                 )
 
@@ -404,6 +434,8 @@ class MainActivity : ComponentActivity() {
                 Spacer(Modifier.height(14.dp))
                 SyncCard()
                 Spacer(Modifier.height(14.dp))
+                SettingsCard()
+                Spacer(Modifier.height(14.dp))
                 DiagCard()
                 Spacer(Modifier.height(10.dp))
             }
@@ -415,21 +447,21 @@ class MainActivity : ComponentActivity() {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFF263238))
+                        .background(flatPalette().text)
                         .padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         undo,
                         fontSize = 14.sp,
-                        color = Color.White,
+                        color = flatPalette().background,
                         modifier = Modifier.weight(1f),
                     )
                     Text(
                         "元に戻す",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFFFF8F00),
+                        color = flatPalette().warning,
                         modifier = Modifier
                             .clickable {
                                 undoText = null
@@ -443,7 +475,7 @@ class MainActivity : ComponentActivity() {
             Text(
                 "CycleReminder v$VERSION",
                 fontSize = 11.sp,
-                color = FlatColors.Grey,
+                color = flatPalette().muted,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -452,6 +484,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @OptIn(ExperimentalLayoutApi::class)
     @Composable
     private fun TaskCard(t: CycleLogic.TaskData, today: Long) {
         val target = CycleLogic.targetDay(t)
@@ -462,7 +495,7 @@ class MainActivity : ComponentActivity() {
                     t.name,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
-                    color = FlatColors.TextDark,
+                    color = flatPalette().text,
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(8.dp))
@@ -470,14 +503,16 @@ class MainActivity : ComponentActivity() {
                 // 今日の色は移行前から主色と同じで、意味の色と
                 // アプリ色が重なっている（従来どおり）。
                 val chipBg = when (kind) {
-                    CycleLogic.STATUS_OVERDUE -> FlatColors.ErrorRed
+                    CycleLogic.STATUS_OVERDUE -> flatPalette().error
                     CycleLogic.STATUS_TODAY -> flatAccent()
-                    else -> Color(0xFFEEF3F2)
+                    else -> flatPalette().secondaryFill
                 }
+                // 遅れ（error）・今日（accent）は明暗で地の明るさが
+                // 反転するため、文字は背景色側に置く。
                 val chipFg = if (kind == CycleLogic.STATUS_FUTURE) {
-                    FlatColors.TextDark
+                    flatPalette().text
                 } else {
-                    Color.White
+                    flatPalette().background
                 }
                 Text(
                     CycleLogic.relativeStatus(target, today),
@@ -490,7 +525,7 @@ class MainActivity : ComponentActivity() {
                             if (kind == CycleLogic.STATUS_FUTURE) {
                                 Modifier.border(
                                     1.dp,
-                                    FlatColors.Border,
+                                    flatPalette().border,
                                     RoundedCornerShape(16.dp),
                                 )
                             } else {
@@ -510,63 +545,26 @@ class MainActivity : ComponentActivity() {
                     }) +
                     "・" + t.intervalDays + "日ごと",
                 fontSize = 13.sp,
-                color = FlatColors.Grey,
+                color = flatPalette().muted,
                 modifier = Modifier.padding(top = 6.dp),
             )
-            Row(
+            // FlatChip（高さ36dp・左右余白14dp）4つは狭幅・大きい
+            // フォントで1行に収まらないため、右寄せのまま折り返す。
+            FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(
+                    8.dp, Alignment.End,
+                ),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Spacer(Modifier.weight(1f))
-                SmallChip("完了", primary = true) { promptComplete(t) }
-                Spacer(Modifier.width(8.dp))
-                SmallChip("履歴") { showHistory(t) }
-                Spacer(Modifier.width(8.dp))
-                SmallChip("編集") { promptEdit(t) }
-                Spacer(Modifier.width(8.dp))
-                SmallChip("削除", danger = true) { confirmDeleteTask(t) }
+                FlatChip("完了", selected = true, onClick = { promptComplete(t) })
+                FlatChip("履歴", selected = false, onClick = { showHistory(t) })
+                FlatChip("編集", selected = false, onClick = { promptEdit(t) })
+                FlatChip("削除", selected = false, danger = true, onClick = { confirmDeleteTask(t) })
             }
         }
-    }
-
-    /** タスクカードの小さいピル（デイリーの SmallChip 型）。
-     * 主操作（完了）だけアプリ色地・白文字、副操作は薄灰地・紺文字。 */
-    @Composable
-    private fun SmallChip(
-        label: String,
-        primary: Boolean = false,
-        danger: Boolean = false,
-        onClick: () -> Unit,
-    ) {
-        Text(
-            label,
-            fontSize = 13.sp,
-            fontWeight = if (primary) FontWeight.Bold else FontWeight.Normal,
-            color = when {
-                primary -> Color.White
-                danger -> FlatColors.ErrorRed
-                else -> FlatColors.Navy
-            },
-            modifier = Modifier
-                .background(
-                    if (primary) flatAccent() else FlatColors.SecondaryFill,
-                    RoundedCornerShape(18.dp),
-                )
-                .then(
-                    if (primary) {
-                        Modifier
-                    } else {
-                        Modifier.border(
-                            1.dp,
-                            FlatColors.Border,
-                            RoundedCornerShape(18.dp),
-                        )
-                    },
-                )
-                .clickable(onClick = onClick)
-                .padding(horizontal = 10.dp, vertical = 7.dp),
-        )
     }
 
     @Composable
@@ -584,7 +582,7 @@ class MainActivity : ComponentActivity() {
             Text(
                 "完了日から何日後が次の期限",
                 fontSize = 15.sp,
-                color = FlatColors.TextDark,
+                color = flatPalette().text,
                 modifier = Modifier.padding(top = 12.dp),
             )
             Row(
@@ -605,7 +603,7 @@ class MainActivity : ComponentActivity() {
                 Text(
                     "日後",
                     fontSize = 15.sp,
-                    color = FlatColors.TextDark,
+                    color = flatPalette().text,
                 )
             }
 
@@ -614,20 +612,20 @@ class MainActivity : ComponentActivity() {
             Text(
                 "前回やった日",
                 fontSize = 15.sp,
-                color = FlatColors.TextDark,
+                color = flatPalette().text,
                 modifier = Modifier.padding(top = 12.dp),
             )
             val day = formLastDoneDay ?: Store.todayEpochDay()
             Text(
                 formatFullDate(day) + "　▾",
                 fontSize = 16.sp,
-                color = FlatColors.TextDark,
+                color = flatPalette().text,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 6.dp)
                     .alpha(if (formNeverDone) 0.4f else 1f)
-                    .background(Color.White, RoundedCornerShape(9.dp))
-                    .border(1.dp, FlatColors.Border, RoundedCornerShape(9.dp))
+                    .background(flatPalette().surface, RoundedCornerShape(9.dp))
+                    .border(1.dp, flatPalette().border, RoundedCornerShape(9.dp))
                     .clickable(enabled = !formNeverDone) {
                         pickDate(day) { chosen -> formLastDoneDay = chosen }
                     }
@@ -641,7 +639,7 @@ class MainActivity : ComponentActivity() {
                 Text(
                     "まだやってない（目標日は今日になります）",
                     fontSize = 14.sp,
-                    color = FlatColors.TextDark,
+                    color = flatPalette().text,
                     modifier = Modifier
                         .weight(1f)
                         .clickable { formNeverDone = !formNeverDone }
@@ -727,7 +725,7 @@ class MainActivity : ComponentActivity() {
             // （デイリーチェックリストの同期カードと同じ型）
             Column(modifier = Modifier.padding(top = 4.dp)) {
                 FlatOutlinedButton("同期ファイルを選ぶ", onClick = {
-                    AlertDialog.Builder(this@MainActivity)
+                    alertBuilder()
                         .setTitle("同期ファイル")
                         .setItems(arrayOf("既存のファイルを選ぶ", "新しく作る")) { _, which ->
                             if (which == 0) {
@@ -777,6 +775,47 @@ class MainActivity : ComponentActivity() {
             )
         }
     }
+
+    /** 表示テーマの設定。選択は prefs の themeMode に保存し、
+     * 既定はシステムに従う。ウィジェットは白地のまま変えない。 */
+    @Composable
+    private fun SettingsCard() {
+        FlatCard {
+            SectionTitle("設定")
+            BodyText("表示テーマ", modifier = Modifier.padding(top = 8.dp))
+            FlatThemeModeSelector(themeMode, onModeChange = { mode ->
+                themeMode = mode
+                prefs().edit().putString(
+                    "themeMode",
+                    when (mode) {
+                        FlatThemeMode.Light -> "light"
+                        FlatThemeMode.Dark -> "dark"
+                        FlatThemeMode.System -> "system"
+                    },
+                ).apply()
+            }, modifier = Modifier.padding(top = 8.dp))
+            NoteText(
+                "ホーム画面のウィジェットは白地のままです。",
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+    }
+
+    // 旧Viewダイアログも表示テーマの明暗に合わせる（暗で白く浮かせない）。
+    private fun isDarkEffective(): Boolean = when (themeMode) {
+        FlatThemeMode.Dark -> true
+        FlatThemeMode.Light -> false
+        FlatThemeMode.System ->
+            (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+    }
+
+    private fun dialogThemeRes(): Int =
+        if (isDarkEffective()) io.github.khys.uikit.R.style.FlatDialogDark
+        else io.github.khys.uikit.R.style.FlatDialogLight
+
+    private fun alertBuilder(): AlertDialog.Builder =
+        AlertDialog.Builder(this, dialogThemeRes())
 
     // ---------- 診断カード (レポート送信) ----------
     @Composable
@@ -865,6 +904,7 @@ class MainActivity : ComponentActivity() {
         cal.set(ymd[0], ymd[1] - 1, ymd[2])
         val dlg = DatePickerDialog(
             this,
+            dialogThemeRes(),
             { _, y, m, d -> cb(CycleLogic.daysFromCivil(y, m + 1, d)) },
             cal.get(Calendar.YEAR),
             cal.get(Calendar.MONTH),
@@ -875,7 +915,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun promptComplete(t: CycleLogic.TaskData) {
-        AlertDialog.Builder(this)
+        alertBuilder()
             .setTitle("「" + t.name + "」を完了")
             .setItems(arrayOf("今日完了", "日付を選んで完了")) { _, which ->
                 if (which == 0) {
@@ -937,7 +977,7 @@ class MainActivity : ComponentActivity() {
             val empty = TextView(this)
             empty.text = "完了記録はまだありません"
             empty.textSize = 15f
-            empty.setTextColor(android.graphics.Color.rgb(117, 117, 117))
+            empty.setTextColor(if (isDarkEffective()) android.graphics.Color.rgb(173, 181, 189) else android.graphics.Color.rgb(117, 117, 117))
             box.addView(empty)
         }
         var holder: AlertDialog? = null
@@ -950,7 +990,7 @@ class MainActivity : ComponentActivity() {
             val label = TextView(this)
             label.text = CycleLogic.formatMonthDay(c.dateEpochDay) + " に完了"
             label.textSize = 16f
-            label.setTextColor(android.graphics.Color.rgb(33, 37, 41))
+            label.setTextColor(if (isDarkEffective()) android.graphics.Color.rgb(242, 244, 246) else android.graphics.Color.rgb(33, 37, 41))
             row.addView(
                 label,
                 LinearLayout.LayoutParams(
@@ -962,7 +1002,7 @@ class MainActivity : ComponentActivity() {
             val del = TextView(this)
             del.text = "削除"
             del.textSize = 13f
-            del.setTextColor(android.graphics.Color.rgb(198, 40, 40))
+            del.setTextColor(if (isDarkEffective()) android.graphics.Color.rgb(255, 138, 128) else android.graphics.Color.rgb(198, 40, 40))
             val delPadH = (14 * resources.displayMetrics.density + 0.5f).toInt()
             val delPadV = (7 * resources.displayMetrics.density + 0.5f).toInt()
             del.setPadding(delPadH, delPadV, delPadH, delPadV)
@@ -981,7 +1021,7 @@ class MainActivity : ComponentActivity() {
             row.addView(del)
             box.addView(row)
         }
-        holder = AlertDialog.Builder(this)
+        holder = alertBuilder()
             .setTitle("「" + t.name + "」の完了履歴")
             .setView(scroll)
             .setNegativeButton("閉じる", null)
@@ -1005,7 +1045,7 @@ class MainActivity : ComponentActivity() {
         intervalInput.inputType = InputType.TYPE_CLASS_NUMBER
         intervalInput.hint = "完了日から何日後か"
         box.addView(intervalInput)
-        AlertDialog.Builder(this)
+        alertBuilder()
             .setTitle("タスクを編集")
             .setView(box)
             .setPositiveButton("保存") { _, _ ->
@@ -1031,7 +1071,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun confirmDeleteTask(t: CycleLogic.TaskData) {
-        AlertDialog.Builder(this)
+        alertBuilder()
             .setTitle("タスクを削除")
             .setMessage("「" + t.name + "」とその完了履歴を削除しますか？")
             .setPositiveButton("削除") { _, _ ->

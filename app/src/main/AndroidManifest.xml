@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- versionCode 10 / versionName 1.9 — keep in sync with app/build.gradle -->
+<!-- versionCode 11 / versionName 1.10 — keep in sync with app/build.gradle -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <!-- 診断レポートの送信に必要。それ以外の通信はしない -->

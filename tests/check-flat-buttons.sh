@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 fail=0
 SRC=app/src/main/java
 RES=app/src/main/res
-THEME="$SRC/io/github/khys/cyclereminder/FlatTheme.kt"
+THEME="libs/ui-kit/ui-kit/src/main/java/io/github/khys/uikit/FlatTheme.kt"
 
 # 1. Material部品の直接使用は FlatTheme.kt のみ
 hits=$(grep -rnE '(^|[^A-Za-z])(Button|OutlinedButton|Card|ElevatedCard|ElevatedButton)\(' \
@@ -34,8 +34,8 @@ if [ -n "$hits" ]; then
 fi
 
 # 3. FlatTheme の影なし指定が残っている
-for pat in "defaultElevation = 0.dp" "pressedElevation = 0.dp" \
-           "BorderStroke(1.dp, FlatColors.Border)"; do
+for pat in "cardElevation(0.dp" "buttonElevation(0.dp" \
+           "BorderStroke(1.dp, p.border)"; do
   grep -qF "$pat" "$THEME" || {
     echo "FAIL: FlatTheme.kt lost $pat"; fail=1; }
 done

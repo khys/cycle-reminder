@@ -14,7 +14,7 @@ set -u
 cd "$(dirname "$0")/.."
 fail=0
 SRC=app/src/main/java
-THEME=$(find "$SRC" -name 'FlatTheme.kt' | head -1)
+THEME="libs/ui-kit/ui-kit/src/main/java/io/github/khys/uikit/FlatTheme.kt"
 
 # 1. Compose 画面（import 行だけでは通さない。実際の呼び出しが要る）
 for f in $(grep -rl 'setContent' "$SRC" --include='*.kt'); do
